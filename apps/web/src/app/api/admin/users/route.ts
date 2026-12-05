@@ -27,7 +27,7 @@ export async function GET() {
     }
 
     const users = await prisma.user.findMany({
-      where: { status: "PENDING_VERIFICATION" },
+      where: { approvalStatus: "PENDING" },
       select: {
         id: true,
         status: true,

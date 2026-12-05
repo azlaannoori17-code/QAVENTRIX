@@ -12,42 +12,62 @@ datasource db {
 // ==========================================
 
 enum UserStatus {
-  ACTIVE
-  INACTIVE
-  SUSPENDED
-  PENDING_VERIFICATION
-  DELETED
+    ACTIVE
+      INACTIVE
+        SUSPENDED
+          PENDING_VERIFICATION
+            DELETED
 }
 
 enum IdentityType {
-  EMAIL
-  PHONE
-  OAUTH
+    EMAIL
+      PHONE
+        OAUTH
 }
 
 enum AuthProvider {
-  PASSWORD
-  GOOGLE
-  APPLE
-  MICROSOFT
-  FACEBOOK
-  OTHER
+    PASSWORD
+      GOOGLE
+        APPLE
+          MICROSOFT
+            FACEBOOK
+              OTHER
 }
 
 enum RoleScopeType {
-  GLOBAL
-  SELLER_ORGANIZATION
-  STORE
-  BRANCH
+    GLOBAL
+      SELLER_ORGANIZATION
+        STORE
+          BRANCH
 }
 
 enum SecurityEventSeverity {
-  INFO
-  WARNING
-  HIGH
-  CRITICAL
+    INFO
+      WARNING
+        HIGH
+          CRITICAL
 }
 
+enum StoreOwnerType {
+    PLATFORM
+      SELLER_ORGANIZATION
+}
+enum ProductOwnershipType {
+    PLATFORM
+      SELLER
+}
+enum ProductStatus {
+    DRAFT
+      ACTIVE
+        INACTIVE
+          ARCHIVED
+}
+
+enum ProductApprovalStatus {
+    PENDING
+      APPROVED
+        REJECTED
+}
 // ==========================================
 // 1. USERS
 // ==========================================
@@ -55,6 +75,102 @@ enum UserApprovalStatus {
   PENDING
   APPROVED
   REJECTED
+}
+enum CountryMarketStatus {
+    DRAFT
+      ACTIVE
+        SUSPENDED
+          CLOSED
+}
+model Country {
+    id              String   @id @default(uuid()) @db.Uuid
+      code            String   @unique @db.VarChar(2)
+        iso3            String   @unique @db.VarChar(3)
+          phoneCode       String?  @db.VarChar(8)
+            isActive        Boolean  @default(true)
+              isMarketEnabled Boolean  @default(false)
+
+                currencies   CountryCurrency[]
+                  market       CountryMarket?
+                    translations CountryTranslation[]
+
+                      createdAt DateTime @default(now()) @db.Timestamptz(6)
+                        updatedAt DateTime @updatedAt @db.Timestamptz(6)
+}
+model Currency {
+    id              String   @id @default(uuid()) @db.Uuid
+      code            String   @unique @db.VarChar(3)
+        name            String   @db.VarChar(100)
+          symbol          String   @db.VarChar(10)
+            decimalPlaces   Int      @default(2)
+              isActive        Boolean  @default(true)
+
+                countries CountryCurrency[]
+
+                  createdAt DateTime @default(now()) @db.Timestamptz(6)
+                    updatedAt DateTime @updatedAt @db.Timestamptz(6)
+}
+model CountryCurrency {
+    id          String   @id @default(uuid()) @db.Uuid
+      countryId   String   @db.Uuid
+        currencyId  String   @db.Uuid
+          isDefault   Boolean  @default(false)
+            isEnabled   Boolean  @default(true)
+              displayOrder Int     @default(0)
+
+                country  Country  @relation(fields: [countryId], references: [id], onDelete: Restrict)
+                  currency Currency @relation(fields: [currencyId], references: [id], onDelete: Restrict)
+
+                    createdAt DateTime @default(now()) @db.Timestamptz(6)
+                      updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+                        @@unique([countryId, currencyId])
+                          @@index([countryId, isEnabled])
+                            @@index([currencyId])
+}
+model CountryMarket {
+    id        String             @id @default(uuid()) @db.Uuid
+      countryId String             @unique @db.Uuid
+        status    CountryMarketStatus @default(DRAFT)
+          timezone  String             @db.VarChar(64)
+            launchAt  DateTime?          @db.Timestamptz(6)
+
+              country   Country          @relation(fields: [countryId], references: [id], onDelete: Restrict)
+                languages MarketLanguage[]
+
+                  createdAt DateTime @default(now()) @db.Timestamptz(6)
+                    updatedAt DateTime @updatedAt @db.Timestamptz(6)
+}
+model MarketLanguage {
+    id             String  @id @default(uuid()) @db.Uuid
+      countryMarketId String @db.Uuid
+        languageCode   String  @db.VarChar(35)
+          isDefault      Boolean @default(false)
+            isEnabled      Boolean @default(true)
+              displayOrder   Int     @default(0)
+
+                countryMarket CountryMarket @relation(fields: [countryMarketId], references: [id], onDelete: Cascade)
+
+                  createdAt DateTime @default(now()) @db.Timestamptz(6)
+                    updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+                      @@unique([countryMarketId, languageCode])
+                        @@index([countryMarketId, isEnabled])
+}
+model CountryTranslation {
+    id           String  @id @default(uuid()) @db.Uuid
+      countryId    String  @db.Uuid
+        languageCode String  @db.VarChar(35)
+          name         String  @db.VarChar(150)
+            description  String? @db.Text
+
+              country Country @relation(fields: [countryId], references: [id], onDelete: Cascade)
+
+                createdAt DateTime @default(now()) @db.Timestamptz(6)
+                  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+                    @@unique([countryId, languageCode])
+                      @@index([languageCode])
 }
 
 model User {
@@ -76,6 +192,10 @@ model User {
   @@index([status])
   @@index([createdAt])
   @@map("users")
+  carts Cart[]
+  customerAddresses CustomerAddress[]
+  orders Order[]
+  paymentMethods PaymentMethod[]
 }
 
 // ==========================================
@@ -311,11 +431,13 @@ model SellerOrganization {
   @@index([ownerId])
   @@index([status])
   @@map("seller_organizations")
+  products Product[]
 }
 
 model Store {
   id                   String      @id @default(uuid()) @db.Uuid
-  sellerOrganizationId String      @db.Uuid
+  sellerOrganizationId String? @db.Uuid
+  ownerType StoreOwnerType @default(SELLER_ORGANIZATION)
   name                 String      @db.VarChar(150)
   slug                 String      @unique @db.VarChar(180)
   description          String?     @db.VarChar(1000)
@@ -327,11 +449,15 @@ model Store {
   createdAt            DateTime    @default(now()) @db.Timestamptz(6)
   updatedAt            DateTime    @updatedAt @db.Timestamptz(6)
 
-  sellerOrganization SellerOrganization @relation(fields: [sellerOrganizationId], references: [id], onDelete: Restrict)
+  sellerOrganization SellerOrganization? @relation(fields: [sellerOrganizationId], references: [id], onDelete: Restrict)
 
   @@index([sellerOrganizationId])
   @@index([status])
   @@map("stores")
+  listings StoreListing[]
+  discounts Discount[]
+  orders Order[]
+  shippingMethods ShippingMethod[]
 }
 
 
@@ -348,4 +474,763 @@ model EmailVerificationToken {
   @@index([authIdentityId])
   @@index([expiresAt])
   @@map("email_verification_tokens")
+}
+
+// =================================
+// PRODUCT CATALOG
+// =================================
+
+model Brand {
+  id          String    @id @default(uuid()) @db.Uuid
+  name        String    @db.VarChar(150)
+  slug        String    @unique @db.VarChar(180)
+  description String?   @db.VarChar(1000)
+  logoUrl     String?   @db.VarChar(1000)
+  websiteUrl  String?   @db.VarChar(1000)
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+
+  products Product[]
+
+  @@index([name])
+  @@map("brands")
+}
+
+model Category {
+  id          String     @id @default(uuid()) @db.Uuid
+  parentId    String?    @db.Uuid
+  name        String     @db.VarChar(150)
+  slug        String     @unique @db.VarChar(180)
+  description String?    @db.VarChar(1000)
+  imageUrl    String?    @db.VarChar(1000)
+  sortOrder   Int        @default(0)
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(6)
+
+  parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children Category[] @relation("CategoryHierarchy")
+  products Product[]
+
+  @@index([parentId])
+  @@index([isActive, sortOrder])
+  @@map("categories")
+}
+
+model Product {
+  id                   String                @id @default(uuid()) @db.Uuid
+  ownershipType        ProductOwnershipType
+  sellerOrganizationId String?               @db.Uuid
+  brandId              String?               @db.Uuid
+  categoryId           String?               @db.Uuid
+  name                 String                @db.VarChar(250)
+  slug                 String                @unique @db.VarChar(280)
+  shortDescription     String?               @db.VarChar(1000)
+  description          String?
+  languageCode         String                @default("en") @db.VarChar(10)
+  status               ProductStatus         @default(DRAFT)
+  approvalStatus       ProductApprovalStatus @default(PENDING)
+  createdAt            DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime              @updatedAt @db.Timestamptz(6)
+  deletedAt            DateTime?             @db.Timestamptz(6)
+
+  sellerOrganization SellerOrganization? @relation(fields: [sellerOrganizationId], references: [id], onDelete: Restrict)
+  brand              Brand?               @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  category           Category?            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@index([sellerOrganizationId])
+  @@index([brandId])
+  @@index([categoryId])
+  @@index([status, approvalStatus])
+  @@index([deletedAt])
+  @@map("products")
+  images ProductImage[]
+  variants ProductVariant[]
+}
+
+
+
+enum StoreListingStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+}
+
+
+model ProductImage {
+  id        String   @id @default(uuid()) @db.Uuid
+  productId String   @db.Uuid
+  url       String   @db.VarChar(1000)
+  altText   String?  @db.VarChar(300)
+  sortOrder Int      @default(0)
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, sortOrder])
+  @@map("product_images")
+}
+
+model ProductVariant {
+  id         String   @id @default(uuid()) @db.Uuid
+  productId  String   @db.Uuid
+  sku        String   @unique @db.VarChar(100)
+  barcode    String?  @unique @db.VarChar(100)
+  attributes Json?    @db.JsonB
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(6)
+
+  product  Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+  listings StoreListing[]
+
+  @@index([productId])
+  @@map("product_variants")
+  prices ProductPrice[]
+}
+
+model StoreListing {
+  id                  String             @id @default(uuid()) @db.Uuid
+  storeId             String             @db.Uuid
+  productVariantId    String             @db.Uuid
+  sellerSku           String?            @db.VarChar(100)
+  status              StoreListingStatus @default(DRAFT)
+  createdAt           DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime           @updatedAt @db.Timestamptz(6)
+
+  store          Store         @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Restrict)
+
+  @@unique([storeId, productVariantId])
+  @@unique([storeId, sellerSku])
+  @@index([storeId, status])
+  @@index([productVariantId])
+  @@map("store_listings")
+  inventoryStock InventoryStock?
+  prices StorePrice[]
+  cartItems CartItem[]
+  orderItems OrderItem[]
+}
+
+
+enum InventoryMovementType {
+  RECEIPT
+  SALE
+  RETURN
+  ADJUSTMENT
+  DAMAGE
+  LOSS
+  TRANSFER_IN
+  TRANSFER_OUT
+}
+
+
+enum InventoryReservationStatus {
+  ACTIVE
+  CONSUMED
+  RELEASED
+  EXPIRED
+}
+
+
+model InventoryStock {
+  id                String   @id @default(uuid()) @db.Uuid
+  storeListingId    String   @unique @db.Uuid
+  quantityOnHand    Int      @default(0)
+  quantityReserved  Int      @default(0)
+  lowStockThreshold Int      @default(5)
+  allowBackorder    Boolean  @default(false)
+  version           Int      @default(0)
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(6)
+
+  storeListing StoreListing @relation(fields: [storeListingId], references: [id], onDelete: Restrict)
+  reservations InventoryReservation[]
+  movements    InventoryMovement[]
+
+  @@index([quantityOnHand, quantityReserved])
+  @@map("inventory_stocks")
+}
+
+model InventoryReservation {
+  id          String                     @id @default(uuid()) @db.Uuid
+  stockId     String                     @db.Uuid
+  quantity    Int
+  status      InventoryReservationStatus @default(ACTIVE)
+  referenceId String?                    @db.VarChar(150)
+  expiresAt   DateTime                   @db.Timestamptz(6)
+  createdAt   DateTime                   @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime                   @updatedAt @db.Timestamptz(6)
+
+  stock InventoryStock @relation(fields: [stockId], references: [id], onDelete: Restrict)
+
+  @@index([stockId, status])
+  @@index([expiresAt, status])
+  @@index([referenceId])
+  @@map("inventory_reservations")
+}
+
+model InventoryMovement {
+  id          String                @id @default(uuid()) @db.Uuid
+  stockId     String                @db.Uuid
+  type        InventoryMovementType
+  quantityDelta Int
+  referenceId String?               @db.VarChar(150)
+  note        String?               @db.VarChar(1000)
+  createdAt   DateTime              @default(now()) @db.Timestamptz(6)
+
+  stock InventoryStock @relation(fields: [stockId], references: [id], onDelete: Restrict)
+
+  @@index([stockId, createdAt])
+  @@index([type, createdAt])
+  @@index([referenceId])
+  @@map("inventory_movements")
+}
+
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED_AMOUNT
+}
+
+
+enum DiscountStatus {
+  DRAFT
+  SCHEDULED
+  ACTIVE
+  PAUSED
+  EXPIRED
+  ARCHIVED
+}
+
+
+enum DiscountTargetType {
+  PRODUCT
+  CATEGORY
+  STORE
+  ALL_PRODUCTS
+}
+
+
+model ProductPrice {
+  id                    String   @id @default(uuid()) @db.Uuid
+  productVariantId      String   @db.Uuid
+  currencyCode          String   @db.Char(3)
+  amountMinor           BigInt
+  compareAtAmountMinor  BigInt?
+  isActive              Boolean  @default(true)
+  effectiveFrom         DateTime @default(now()) @db.Timestamptz(6)
+  effectiveTo           DateTime? @db.Timestamptz(6)
+  createdAt             DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(6)
+
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Restrict)
+
+  @@index([productVariantId, currencyCode, isActive])
+  @@index([effectiveFrom, effectiveTo])
+  @@map("product_prices")
+}
+
+model StorePrice {
+  id                    String   @id @default(uuid()) @db.Uuid
+  storeListingId        String   @db.Uuid
+  currencyCode          String   @db.Char(3)
+  amountMinor           BigInt
+  compareAtAmountMinor  BigInt?
+  isActive              Boolean  @default(true)
+  effectiveFrom         DateTime @default(now()) @db.Timestamptz(6)
+  effectiveTo           DateTime? @db.Timestamptz(6)
+  createdAt             DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(6)
+
+  storeListing StoreListing @relation(fields: [storeListingId], references: [id], onDelete: Restrict)
+
+  @@index([storeListingId, currencyCode, isActive])
+  @@index([effectiveFrom, effectiveTo])
+  @@map("store_prices")
+}
+
+model Discount {
+  id              String         @id @default(uuid()) @db.Uuid
+  storeId         String?        @db.Uuid
+  name            String         @db.VarChar(200)
+  code            String?        @db.VarChar(80)
+  description     String?        @db.VarChar(1000)
+  type            DiscountType
+  status          DiscountStatus @default(DRAFT)
+  startsAt        DateTime       @db.Timestamptz(6)
+  endsAt          DateTime?      @db.Timestamptz(6)
+  usageLimit      Int?
+  usageCount      Int            @default(0)
+  perCustomerLimit Int?
+  createdAt       DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(6)
+
+  store Store? @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  rules DiscountRule[]
+
+  @@index([storeId, status])
+  @@index([code])
+  @@index([startsAt, endsAt])
+  @@map("discounts")
+}
+
+model DiscountRule {
+  id                    String             @id @default(uuid()) @db.Uuid
+  discountId            String             @db.Uuid
+  targetType            DiscountTargetType
+  targetId              String?            @db.Uuid
+  value                 Int
+  currencyCode          String?            @db.Char(3)
+  minimumQuantity       Int?
+  minimumSubtotalMinor  BigInt?
+  maximumDiscountMinor  BigInt?
+  createdAt             DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime           @updatedAt @db.Timestamptz(6)
+
+  discount Discount @relation(fields: [discountId], references: [id], onDelete: Restrict)
+
+  @@index([discountId])
+  @@index([targetType, targetId])
+  @@map("discount_rules")
+}
+
+
+enum CartStatus {
+  ACTIVE
+  CONVERTED
+  ABANDONED
+  EXPIRED
+}
+
+
+enum CheckoutSessionStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  EXPIRED
+  CANCELLED
+}
+
+
+model Cart {
+  id            String     @id @default(uuid()) @db.Uuid
+  userId        String     @db.Uuid
+  currencyCode  String     @db.Char(3)
+  status        CartStatus @default(ACTIVE)
+  expiresAt     DateTime?  @db.Timestamptz(6)
+  createdAt     DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime   @updatedAt @db.Timestamptz(6)
+
+  user             User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  items            CartItem[]
+  checkoutSessions CheckoutSession[]
+
+  @@index([userId, status])
+  @@index([expiresAt])
+  @@map("carts")
+}
+
+model CartItem {
+  id                 String   @id @default(uuid()) @db.Uuid
+  cartId             String   @db.Uuid
+  storeListingId     String   @db.Uuid
+  quantity           Int
+  unitPriceMinor     BigInt
+  currencyCode       String   @db.Char(3)
+  addedAt            DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @db.Timestamptz(6)
+
+  cart         Cart        @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  storeListing StoreListing @relation(fields: [storeListingId], references: [id], onDelete: Restrict)
+
+  @@unique([cartId, storeListingId])
+  @@index([storeListingId])
+  @@map("cart_items")
+}
+
+model CheckoutSession {
+  id          String                @id @default(uuid()) @db.Uuid
+  cartId      String                @db.Uuid
+  status      CheckoutSessionStatus @default(PENDING)
+  currencyCode String               @db.Char(3)
+  expiresAt   DateTime              @db.Timestamptz(6)
+  createdAt   DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime              @updatedAt @db.Timestamptz(6)
+
+  cart            Cart             @relation(fields: [cartId], references: [id], onDelete: Restrict)
+  shippingAddress ShippingAddress?
+
+  @@index([cartId, status])
+  @@index([expiresAt, status])
+  @@map("checkout_sessions")
+  orders Order[]
+}
+
+model CustomerAddress {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @db.Uuid
+  label        String?  @db.VarChar(80)
+  recipientName String  @db.VarChar(180)
+  phone        String   @db.VarChar(40)
+  countryCode  String   @db.Char(2)
+  province     String   @db.VarChar(120)
+  city         String   @db.VarChar(120)
+  addressLine1 String   @db.VarChar(300)
+  addressLine2 String?  @db.VarChar(300)
+  postalCode   String?  @db.VarChar(30)
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, isDefault])
+  @@map("customer_addresses")
+}
+
+model ShippingAddress {
+  id                 String   @id @default(uuid()) @db.Uuid
+  checkoutSessionId  String   @unique @db.Uuid
+  recipientName      String   @db.VarChar(180)
+  phone              String   @db.VarChar(40)
+  countryCode        String   @db.Char(2)
+  province           String   @db.VarChar(120)
+  city               String   @db.VarChar(120)
+  addressLine1       String   @db.VarChar(300)
+  addressLine2       String?  @db.VarChar(300)
+  postalCode         String?  @db.VarChar(30)
+  deliveryInstructions String? @db.VarChar(1000)
+  createdAt          DateTime @default(now()) @db.Timestamptz(6)
+
+  checkoutSession CheckoutSession @relation(fields: [checkoutSessionId], references: [id], onDelete: Restrict)
+
+  @@map("shipping_addresses")
+}
+
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  READY_TO_SHIP
+  SHIPPED
+  DELIVERED
+  COMPLETED
+  CANCELLED
+  PARTIALLY_CANCELLED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+
+enum OrderPaymentStatus {
+  PENDING
+  AUTHORIZED
+  PAID
+  PARTIALLY_PAID
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+  CANCELLED
+}
+
+
+enum OrderShipmentStatus {
+  PENDING
+  PREPARING
+  SHIPPED
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  FAILED
+  RETURNED
+}
+
+
+enum OrderCancellationStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+
+model Order {
+  id                 String      @id @default(uuid()) @db.Uuid
+  orderNumber        String      @unique @db.VarChar(50)
+  checkoutSessionId  String      @db.Uuid
+  customerId         String      @db.Uuid
+  parentOrderId      String?     @db.Uuid
+  sellerStoreId      String?     @db.Uuid
+  status             OrderStatus @default(PENDING)
+  currencyCode       String      @db.Char(3)
+  subtotalMinor      BigInt
+  discountMinor      BigInt     @default(0)
+  shippingMinor      BigInt     @default(0)
+  taxMinor           BigInt     @default(0)
+  totalMinor         BigInt
+  notes              String?     @db.VarChar(2000)
+  placedAt           DateTime    @default(now()) @db.Timestamptz(6)
+  createdAt          DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime    @updatedAt @db.Timestamptz(6)
+
+  checkoutSession CheckoutSession @relation(fields: [checkoutSessionId], references: [id], onDelete: Restrict)
+  customer        User            @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  parent          Order?          @relation("OrderHierarchy", fields: [parentOrderId], references: [id], onDelete: Restrict)
+  children        Order[]         @relation("OrderHierarchy")
+  sellerStore     Store?          @relation(fields: [sellerStoreId], references: [id], onDelete: Restrict)
+  items           OrderItem[]
+  statusHistory   OrderStatusHistory[]
+  payments        OrderPayment[]
+  shipments       OrderShipment[]
+  cancellations   OrderCancellation[]
+
+  @@index([customerId, createdAt])
+  @@index([checkoutSessionId])
+  @@index([parentOrderId])
+  @@index([sellerStoreId, status])
+  @@index([status, placedAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                  String   @id @default(uuid()) @db.Uuid
+  orderId             String   @db.Uuid
+  storeListingId      String   @db.Uuid
+  productNameSnapshot String   @db.VarChar(250)
+  skuSnapshot         String   @db.VarChar(100)
+  quantity            Int
+  unitPriceMinor      BigInt
+  discountMinor       BigInt   @default(0)
+  totalMinor          BigInt
+  currencyCode        String   @db.Char(3)
+  createdAt           DateTime @default(now()) @db.Timestamptz(6)
+
+  order        Order        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  storeListing StoreListing @relation(fields: [storeListingId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([storeListingId])
+  @@map("order_items")
+}
+
+model OrderStatusHistory {
+  id          String      @id @default(uuid()) @db.Uuid
+  orderId     String      @db.Uuid
+  status      OrderStatus
+  note        String?     @db.VarChar(1000)
+  changedById String?     @db.Uuid
+  createdAt   DateTime    @default(now()) @db.Timestamptz(6)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, createdAt])
+  @@map("order_status_history")
+}
+
+model OrderPayment {
+  id                String             @id @default(uuid()) @db.Uuid
+  orderId           String             @db.Uuid
+  provider          String             @db.VarChar(100)
+  providerReference String?            @db.VarChar(200)
+  status            OrderPaymentStatus @default(PENDING)
+  amountMinor       BigInt
+  currencyCode      String             @db.Char(3)
+  paidAt            DateTime?          @db.Timestamptz(6)
+  createdAt         DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime           @updatedAt @db.Timestamptz(6)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, status])
+  @@index([providerReference])
+  @@map("order_payments")
+  transactions PaymentTransaction[]
+  refunds PaymentRefund[]
+}
+
+model OrderShipment {
+  id                String              @id @default(uuid()) @db.Uuid
+  orderId           String              @db.Uuid
+  status            OrderShipmentStatus @default(PENDING)
+  carrier           String?             @db.VarChar(120)
+  trackingNumber    String?             @db.VarChar(150)
+  trackingUrl       String?             @db.VarChar(1000)
+  shippingCostMinor BigInt              @default(0)
+  shippedAt         DateTime?           @db.Timestamptz(6)
+  deliveredAt       DateTime?           @db.Timestamptz(6)
+  createdAt         DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime            @updatedAt @db.Timestamptz(6)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, status])
+  @@index([trackingNumber])
+  @@map("order_shipments")
+  shippingMethodId String?         @db.Uuid
+  shippingMethod   ShippingMethod? @relation(fields: [shippingMethodId], references: [id], onDelete: Restrict)
+}
+
+model OrderCancellation {
+  id          String                  @id @default(uuid()) @db.Uuid
+  orderId     String                  @db.Uuid
+  status      OrderCancellationStatus @default(REQUESTED)
+  reason      String                  @db.VarChar(1000)
+  decisionNote String?                @db.VarChar(1000)
+  requestedAt DateTime                @default(now()) @db.Timestamptz(6)
+  resolvedAt  DateTime?               @db.Timestamptz(6)
+  updatedAt   DateTime                @updatedAt @db.Timestamptz(6)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, status])
+  @@map("order_cancellations")
+}
+
+
+enum PaymentTransactionStatus {
+  INITIATED
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+
+enum PaymentRefundStatus {
+  REQUESTED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+
+enum ShippingMethodStatus {
+  ACTIVE
+  INACTIVE
+}
+
+
+model PaymentMethod {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @db.Uuid
+  provider         String   @db.VarChar(100)
+  providerMethodId String   @db.VarChar(255)
+  displayName      String?  @db.VarChar(120)
+  isDefault        Boolean  @default(false)
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([provider, providerMethodId])
+  @@index([userId, isActive])
+  @@map("payment_methods")
+}
+
+model PaymentTransaction {
+  id                    String                   @id @default(uuid()) @db.Uuid
+  orderPaymentId        String                   @db.Uuid
+  provider              String                   @db.VarChar(100)
+  providerTransactionId String?                  @db.VarChar(255)
+  status                PaymentTransactionStatus @default(INITIATED)
+  amountMinor           BigInt
+  currencyCode          String                   @db.Char(3)
+  failureCode           String?                  @db.VarChar(100)
+  failureMessage        String?                  @db.VarChar(1000)
+  idempotencyKey        String?                  @unique @db.VarChar(150)
+  createdAt             DateTime                 @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime                 @updatedAt @db.Timestamptz(6)
+
+  orderPayment OrderPayment @relation(fields: [orderPaymentId], references: [id], onDelete: Restrict)
+  refunds      PaymentRefund[]
+
+  @@index([orderPaymentId, status])
+  @@index([provider, providerTransactionId])
+  @@map("payment_transactions")
+}
+
+model PaymentRefund {
+  id                 String              @id @default(uuid()) @db.Uuid
+  orderPaymentId     String              @db.Uuid
+  paymentTransactionId String?           @db.Uuid
+  providerRefundId   String?             @db.VarChar(255)
+  status             PaymentRefundStatus @default(REQUESTED)
+  amountMinor        BigInt
+  currencyCode       String              @db.Char(3)
+  reason             String?             @db.VarChar(1000)
+  createdAt          DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(6)
+
+  orderPayment       OrderPayment       @relation(fields: [orderPaymentId], references: [id], onDelete: Restrict)
+  paymentTransaction PaymentTransaction? @relation(fields: [paymentTransactionId], references: [id], onDelete: Restrict)
+
+  @@index([orderPaymentId, status])
+  @@index([providerRefundId])
+  @@map("payment_refunds")
+}
+
+model ShippingMethod {
+  id          String              @id @default(uuid()) @db.Uuid
+  storeId     String?             @db.Uuid
+  name        String              @db.VarChar(150)
+  carrier     String?             @db.VarChar(150)
+  description String?             @db.VarChar(1000)
+  status      ShippingMethodStatus @default(ACTIVE)
+  createdAt   DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime            @updatedAt @db.Timestamptz(6)
+
+  store    Store?         @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  rates    ShippingRate[]
+  shipments OrderShipment[]
+
+  @@index([storeId, status])
+  @@map("shipping_methods")
+}
+
+model ShippingZone {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @db.VarChar(150)
+  countryCode String   @db.Char(2)
+  province    String?  @db.VarChar(120)
+  city        String?  @db.VarChar(120)
+  postalCode  String?  @db.VarChar(30)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
+
+  rates ShippingRate[]
+
+  @@index([countryCode, province, city])
+  @@index([isActive])
+  @@map("shipping_zones")
+}
+
+model ShippingRate {
+  id                String   @id @default(uuid()) @db.Uuid
+  shippingMethodId  String   @db.Uuid
+  shippingZoneId    String   @db.Uuid
+  currencyCode      String   @db.Char(3)
+  amountMinor       BigInt
+  freeShippingFromMinor BigInt?
+  minWeightGrams    Int?
+  maxWeightGrams    Int?
+  estimatedDaysMin  Int?
+  estimatedDaysMax  Int?
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(6)
+
+  shippingMethod ShippingMethod @relation(fields: [shippingMethodId], references: [id], onDelete: Restrict)
+  shippingZone   ShippingZone   @relation(fields: [shippingZoneId], references: [id], onDelete: Restrict)
+
+  @@unique([shippingMethodId, shippingZoneId, currencyCode])
+  @@index([shippingZoneId, isActive])
+  @@map("shipping_rates")
 }
