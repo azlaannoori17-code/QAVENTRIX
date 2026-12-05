@@ -70,7 +70,7 @@ export default function HomePage() {
 
       <section
         style={{
-          background: "linear-gradient(120deg, #0b5033, #168456)",
+          background: "linear-gradient(rgba(5, 25, 35, 0.45), rgba(5, 25, 35, 0.65)), url('/qaventrix-hero.png') center/cover no-repeat",
           color: "white",
           padding: "75px 20px",
           textAlign: "center",
