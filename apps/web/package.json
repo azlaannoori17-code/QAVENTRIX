@@ -4,11 +4,10 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "pnpm --dir ../../packages/database exec prisma generate && next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
-    "prebuild": "pnpm --filter @qavntrix/database generate"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@qaventrix/database": "workspace:^",
